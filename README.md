@@ -1,6 +1,7 @@
 # Versace
 
-Lightweight macOS menu bar utility (macOS 14+, Apple Silicon). No Dock icon, no accounts, local-only.
+menu bar yg ngebantu hidup khususnya neil. local semua jadi data lau aman aja, 
+cek aja sndiri kalo ga percaya ini kan open source
 
 ## Setup
 
@@ -15,12 +16,12 @@ Run tests anytime with `build/Versace.app/Contents/MacOS/Versace --selftest`.
 
 ## Features
 
-- **Shelf** — Drop files onto the menu bar icon (auto-opens), drag them out, `Space` for Quick Look. Screenshots & downloads land here automatically.
-- **PDF** — Drag files to the PDF dock or open **PDF Studio** for Merge, Split, Compress, Organize, Rotate, Crop, Edit, Sign, Forms, Watermark, Page Numbers, Compare, OCR, Scan, PDF ↔ JPG, and HTML → PDF.
-- **Grades** — Offline GPA/grade tracker with target solver & what-if mode. Starts empty; supports JSON import/export.
-- **Sound** — Per-app volume (up to 200%), per-app output routing, mic mute (`⌃⌥M`), output switcher (`⌃⌥O`), Music.app blocker.
-- **Display** — Keep Awake (incl. lid-closed mode), per-display brightness, extra XDR brightness, and **F1 / F2** brightness keys following whichever monitor you clicked.
-- **Monitor & Ports** — Live CPU/GPU/temps/battery & listening TCP ports (runs only while open).
+- **Shelf** — lau ss, download sesuatu, nnti muncul di shelf, biar enak aja soalnya gua suka pindah desktop
+- **PDF** — apa aja dengan pdf, ngikutin ilovepdf aja si kwoakwa
+- **Grades** — nilai khusus ai ui semester 1 tanpa agama, prediksi nilai masing-masing, gaada ipk soalnya males
+- **Sound** — ya biasa lah volume tiap aplikasi
+- **Display** — caffeinate, brightness pake f1/f2, tambah lebih terang, yayaya
+- **Monitor & Ports** — usage sama port biar enak development
 
 ## Optional PDF Converters
 
