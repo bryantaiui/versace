@@ -1,0 +1,12 @@
+# Swift Package Manager & build output
+.build/
+.swiftpm/
+build/
+
+# macOS & Xcode metadata
+.DS_Store
+*.xcuserstate
+xcuserdata/
+
+# Local private design archive (contains personal setup/notes)
+PLAN.md

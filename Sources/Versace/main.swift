@@ -1,0 +1,3 @@
+import VersaceCore
+
+AppMain.run()

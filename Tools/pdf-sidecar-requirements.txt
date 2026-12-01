@@ -1,0 +1,9 @@
+# Packages for the optional PDF sidecar (PDF → Word / PowerPoint / Excel / Markdown).
+# Installed into a private virtual environment by setup-pdf-sidecar.sh; never bundled into the app.
+# Note the licences if you ever distribute this: PyMuPDF and PyMuPDF4LLM are AGPL / commercial.
+pdf2docx==0.5.13
+pymupdf==1.28.2
+pymupdf4llm==1.28.2
+python-pptx==1.0.2
+pdfplumber==0.11.10
+openpyxl==3.1.5
