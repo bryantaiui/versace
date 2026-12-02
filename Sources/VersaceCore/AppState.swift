@@ -1,11 +1,15 @@
 import Foundation
 import ServiceManagement
 
-/// The seven tabs of the popover, in display order.
+/// The tabs of the popover: five primary tabs in the bar, plus three secondary utilities tucked in "More".
 enum AppTab: String, CaseIterable, Identifiable {
-    case shelf, grades, sound, monitor, ports, display, pdf
+    case shelf, grades, sound, monitor, math, ports, display, pdf
+
+    static let primary: [AppTab] = [.shelf, .grades, .sound, .monitor, .math]
+    static let overflow: [AppTab] = [.ports, .display, .pdf]
 
     var id: String { rawValue }
+    var isPrimary: Bool { Self.primary.contains(self) }
 
     var title: String {
         switch self {
@@ -13,6 +17,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .grades: "Grades"
         case .sound: "Sound"
         case .monitor: "Monitor"
+        case .math: "Math"
         case .ports: "Ports"
         case .display: "Display"
         case .pdf: "PDF"
@@ -25,6 +30,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .grades: "graduationcap"
         case .sound: "speaker.wave.2"
         case .monitor: "gauge.with.dots.needle.33percent"
+        case .math: "function"
         case .ports: "network"
         case .display: "display"
         case .pdf: "doc.text.magnifyingglass"
@@ -40,6 +46,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .ports: 4
         case .display: 5
         case .pdf: 6
+        case .math: 7
         }
     }
 
@@ -49,6 +56,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .grades: "Your Grade Tracker, stored on this Mac."
         case .sound: "Per-app volume, output routing, mic mute, Music blocker."
         case .monitor: "CPU, GPU, memory, temperatures, battery, energy use."
+        case .math: "Equation typer (LaTeX), Calculus & Linear Algebra evaluator."
         case .ports: "What is listening on a TCP port, with a safe Stop."
         case .display: "Keep Awake, per-display brightness, extra XDR."
         case .pdf: "Merge, split, compress and convert PDFs on this Mac."
@@ -76,6 +84,7 @@ final class AppState: ObservableObject {
     let display = DisplayStore()
     let ports = PortStore()
     let pdf: PDFStore
+    let math = MathStore()
 
     @Published var selectedTab: AppTab = .shelf
     /// True while the popover is on screen. Anything that samples (Monitor, …) must gate on `isVisible(_:)`.

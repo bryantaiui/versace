@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var panel = MenuBarPanelController(state: state, anchor: { [weak self] in self?.statusAnchor() })
     private lazy var gradesWindow = GradesWindowController(store: state.grades)
     private lazy var pdfWindow = PDFWindowController(store: state.pdf)
+    private lazy var mathWindow = MathWindowController(state: state)
     private var bag = Set<AnyCancellable>()
 
     private var iconRevert: DispatchWorkItem?
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.onVisibilityChange = { [weak self] on in self?.statusItem.button?.highlight(on) }
         wireShelf()
         wireGrades()
+        wireMath()
         wireSound()
         wireMonitor()
         wirePorts()
@@ -172,6 +174,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.panel.hide(.popOut)
             self.gradesWindow.show()
+        }
+    }
+
+    // MARK: Math
+
+    private func wireMath() {
+        state.math.onPopOut = { [weak self] in
+            guard let self else { return }
+            self.panel.hide(.popOut)
+            self.mathWindow.show()
         }
     }
 

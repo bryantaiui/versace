@@ -31,7 +31,7 @@ enum SelfTest {
             ("testDownloadsWatcherFirefoxPartSiblingFlow", testDownloadsWatcherFirefoxPartSiblingFlow),
             ("testScreenshotWatcherDeliversTaggedFileOnce", testScreenshotWatcherDeliversTaggedFileOnce),
             ("testScreenshotDisplayClassificationAndBadges", testScreenshotDisplayClassificationAndBadges),
-        ] + gradesTests + gradesLocalTests + phase3Tests + phase4Tests + phase5Tests + panelTests + iconTests + pdfTests
+        ] + gradesTests + gradesLocalTests + phase3Tests + phase4Tests + phase5Tests + panelTests + iconTests + pdfTests + mathTests
 
         for (name, fn) in tests {
             let before = failures.count
@@ -64,11 +64,13 @@ enum SelfTest {
     // MARK: Shell
 
     private static func testTabModel() {
-        check(AppTab.allCases.count == 7, "expected 7 tabs, got \(AppTab.allCases.count)")
-        check(AppTab.allCases.map(\.title) == ["Shelf", "Grades", "Sound", "Monitor", "Ports", "Display", "PDF"],
-              "tab order/titles do not match the plan")
-        check(Set(AppTab.allCases.map(\.symbol)).count == 7, "tab symbols must be unique")
-        check(AppTab.shelf.phase == 1 && AppTab.grades.phase == 2 && AppTab.display.phase == 5 && AppTab.pdf.phase == 6, "unexpected phase mapping")
+        check(AppTab.allCases.count == 8, "expected 8 tabs, got \(AppTab.allCases.count)")
+        check(AppTab.primary.map(\.title) == ["Shelf", "Grades", "Sound", "Monitor", "Math"],
+              "primary tab bar order/titles do not match")
+        check(AppTab.overflow.map(\.title) == ["Ports", "Display", "PDF"],
+              "overflow More menu tabs do not match")
+        check(Set(AppTab.allCases.map(\.symbol)).count == 8, "tab symbols must be unique")
+        check(AppTab.shelf.phase == 1 && AppTab.grades.phase == 2 && AppTab.display.phase == 5 && AppTab.pdf.phase == 6 && AppTab.math.phase == 7, "unexpected phase mapping")
         for t in AppTab.allCases {
             check(NSImage(systemSymbolName: t.symbol, accessibilityDescription: nil) != nil, "missing SF Symbol \(t.symbol)")
         }

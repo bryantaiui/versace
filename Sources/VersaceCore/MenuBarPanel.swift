@@ -55,17 +55,15 @@ enum PanelDropLayout {
             let sidePad: CGFloat = 10
             let spacing: CGFloat = 2
             let settingsW: CGFloat = 30
-            let count = CGFloat(AppTab.allCases.count)
+            let count = CGFloat(AppTab.primary.count + 1)            // primary tabs + "More" menu
             let tabW = max(1, (bounds.width - sidePad * 2 - settingsW - spacing * count) / count)
             let step = tabW + spacing
             if point.x >= sidePad && point.x < sidePad + step {
                 return (.shelf, .shelf, false)
             }
-            if let pdfIdx = AppTab.allCases.firstIndex(of: .pdf) {
-                let pdfStart = sidePad + CGFloat(pdfIdx) * step
-                if point.x >= pdfStart && point.x < pdfStart + step {
-                    return (.pdf, .pdf, false)
-                }
+            let moreStart = sidePad + CGFloat(AppTab.primary.count) * step
+            if point.x >= moreStart && point.x < moreStart + step {
+                return (.pdf, .pdf, false)
             }
             return (selectedTab == .pdf ? .pdf : .shelf, nil, false)
         }

@@ -19,6 +19,8 @@ struct RootView: View {
                     SoundView(store: state.sound)
                 case .monitor:
                     MonitorView(store: state.monitor)
+                case .math:
+                    MathView(store: state.math, editing: $state.editing, compact: true)
                 case .ports:
                     PortsView(store: state.ports)
                 case .display:
@@ -45,18 +47,18 @@ struct RootView: View {
 
     private var tabBar: some View {
         HStack(spacing: 2) {
-            ForEach(AppTab.allCases) { tab in
+            ForEach(AppTab.primary) { tab in
                 let badged = (tab == .shelf && !state.shelf.shelf.isEmpty)
                     || (tab == .sound && state.sound.devices.micMuted)
                 let drag = state.panelDrag
-                let dropAvailable = drag != nil && (tab == .shelf || tab == .pdf)
-                let dropActive = (tab == .shelf && drag?.target == .shelf)
-                    || (tab == .pdf && drag?.target == .pdf)
+                let dropAvailable = drag != nil && tab == .shelf
+                let dropActive = tab == .shelf && drag?.target == .shelf
                 TabButton(tab: tab, selected: state.selectedTab == tab, badge: badged,
                           dropAvailable: dropAvailable, dropActive: dropActive) {
                     state.selectedTab = tab
                 }
             }
+            MoreTabMenu(state: state)
             SettingsMenu(state: state)
         }
         .padding(.horizontal, 10)
@@ -157,6 +159,44 @@ private struct TabButton: View {
         }
         .buttonStyle(.plain)
         .help(tab.title)
+    }
+}
+
+private struct MoreTabMenu: View {
+    @ObservedObject var state: AppState
+
+    var body: some View {
+        let overflowActive = !state.selectedTab.isPrimary
+        let drag = state.panelDrag
+        let pdfDrop = drag != nil && drag?.target == .pdf
+        Menu {
+            ForEach(AppTab.overflow) { tab in
+                Button {
+                    state.selectedTab = tab
+                } label: {
+                    Label(tab.title, systemImage: tab.symbol)
+                }
+            }
+        } label: {
+            VStack(spacing: 2) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: overflowActive ? state.selectedTab.symbol : "square.grid.2x2")
+                        .font(.system(size: 14, weight: .medium))
+                    if overflowActive {
+                        Circle().fill(Color.accentColor).frame(width: 6, height: 6).offset(x: 5, y: -2)
+                    }
+                }
+                Text(overflowActive ? state.selectedTab.title : "More")
+                    .font(.system(size: 9.5, weight: .medium))
+            }
+            .foregroundStyle(pdfDrop || overflowActive ? Color.accentColor : Ink.secondary)
+            .frame(maxWidth: .infinity).frame(height: 38)
+            .background(Capsule().fill(pdfDrop ? Color.accentColor.opacity(0.24) : (overflowActive ? Color.accentColor.opacity(0.14) : .clear)))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .help("Ports, Display, PDF Tools")
     }
 }
 
