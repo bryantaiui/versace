@@ -10,6 +10,7 @@ extension SelfTest {
         ("testPanelBackdropGlassAndFallback", testPanelBackdrop),
         ("testPanelPinUnpinBehavior", testPanelPinBehavior),
         ("testPanelPeekAndDrops", testPanelPeekAndDrops),
+        ("testPanelSpaceChangeAndRecovery", testPanelSpaceChangeAndRecovery),
     ]
 
     private static func testShelfKeyboard() {
@@ -68,7 +69,7 @@ extension SelfTest {
 
         typealias R = PanelCloseReason
         for r in [R.iconToggle, .popOut, .programmatic] { check(PanelPolicy.closes(pinned: true, reason: r) && PanelPolicy.closes(pinned: false, reason: r), "\(r) always closes") }
-        for r in [R.outsideClick, .escape, .peekTimer, .dragExit] {
+        for r in [R.outsideClick, .escape, .peekTimer, .dragExit, .spaceChange] {
             check(PanelPolicy.closes(pinned: false, reason: r), "unpinned: \(r) closes")
             check(!PanelPolicy.closes(pinned: true, reason: r), "pinned: \(r) does NOT close")
         }
@@ -290,6 +291,36 @@ extension SelfTest {
             check(c.isVisible && !c.openedForDrag && c.peekWork != nil && state.selectedTab == .shelf,
                   "dropping on the icon keeps the Shelf visible briefly to confirm")
             check(waitUntil(timeout: 1.5) { !c.isVisible }, "unattended icon-drop peek tucks away")
+        }
+    }
+
+    private static func testPanelSpaceChangeAndRecovery() {
+        withPinRestored {
+            let state = AppState(grades: .makeEphemeral())
+            let (c, _) = makePanel(state)
+            defer { c.hide(.programmatic) }
+
+            // Unpinned: switching Spaces closes the popover cleanly so it doesn't strand.
+            state.panelPinned = false
+            c.show(activate: false)
+            check(c.isVisible && state.popoverOpen, "panel opens before Space switch")
+            c.handleSpaceChange()
+            check(!c.isVisible && !state.popoverOpen, "unpinned panel hides when active Space changes")
+
+            // Pinned: stays open across Spaces and re-anchors instead of hiding.
+            state.panelPinned = true
+            c.show(activate: false)
+            c.handleSpaceChange()
+            check(c.isVisible, "pinned panel remains open when active Space changes")
+
+            // Stranded off-space recovery: clicking the icon re-anchors to active Space instead of closing.
+            c.isOnActiveSpaceProvider = { _ in false }
+            c.toggle()
+            check(c.isVisible, "clicking icon while stranded off-Space recovers onto active Space instead of hiding")
+
+            c.isOnActiveSpaceProvider = { $0.isOnActiveSpace }
+            c.toggle()
+            check(!c.isVisible, "clicking icon while already on active Space hides the panel normally")
         }
     }
 }

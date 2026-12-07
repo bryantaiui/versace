@@ -21,7 +21,7 @@ final class ShelfModel: ObservableObject {
 
     @Published var shelf: [ShelfItem] = [] {
         didSet {
-            saveShelf()
+            if !suppressSave { saveShelf() }
             let ids = Set(shelf.map(\.id))
             if !selected.isSubset(of: ids) { selected = selected.intersection(ids) }
         }
@@ -63,25 +63,30 @@ final class ShelfModel: ObservableObject {
     private var undoSnapshot: [ShelfItem]? = nil
     private var undoHideWork: DispatchWorkItem? = nil
     private var copiedWork: DispatchWorkItem? = nil
+    private let saveQueue = DispatchQueue(label: "versace.shelf.save", qos: .utility)
+    private var suppressSave = false
 
     // MARK: Adding
 
     @discardableResult
     func addToShelf(_ urls: [URL]) -> Bool {
+        var next = shelf
         var addedItems: [ShelfItem] = []
         for u in urls where u.isFileURL {
             let p = u.standardizedFileURL.path
-            guard !shelf.contains(where: { $0.path == p }) else { continue }
+            guard !next.contains(where: { $0.path == p }) else { continue }
             let item = ShelfItem(path: p, display: FS.screenshotDisplay(at: p))
-            shelf.insert(item, at: 0)
+            next.insert(item, at: 0)
             addedItems.append(item)
         }
         guard !addedItems.isEmpty else { return false }
+        shelf = next
         undoHideWork?.cancel()
         undoSnapshot = nil
         canUndoShelf = false
         selected = []
         lastAddedID = shelf.first?.id
+        trimThumbCache()
         let id = lastAddedID
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             if self?.lastAddedID == id { self?.lastAddedID = nil }
@@ -172,6 +177,7 @@ final class ShelfModel: ObservableObject {
         guard !ids.isEmpty, shelf.contains(where: { ids.contains($0.id) }) else { return }
         recordUndo()
         shelf.removeAll { ids.contains($0.id) }
+        trimThumbCache()
     }
 
     func removeSelected() { removeIDs(selected) }
@@ -181,6 +187,7 @@ final class ShelfModel: ObservableObject {
         guard !shelf.isEmpty else { return }
         recordUndo()
         shelf = []
+        trimThumbCache()
     }
 
     /// Drop items whose file was moved/deleted (e.g. after dragging out then moving). Checked off the main thread.
@@ -193,9 +200,18 @@ final class ShelfModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 let alive = self.shelf.filter { !dead.contains($0.id) }
-                if alive.count != self.shelf.count { self.shelf = alive }
+                if alive.count != self.shelf.count {
+                    self.shelf = alive
+                    self.trimThumbCache()
+                }
             }
         }
+    }
+
+    private func trimThumbCache() {
+        var keep = Set(shelf.map(\.path))
+        if let u = undoSnapshot { keep.formUnion(u.map(\.path)) }
+        ThumbCache.shared.trim(keeping: keep)
     }
 
     // MARK: Keyboard (shared by the popover and the floating Shelf)
@@ -248,11 +264,19 @@ final class ShelfModel: ObservableObject {
     func load() {
         guard let d = try? Data(contentsOf: Paths.shelf),
               let items = try? JSONDecoder().decode([ShelfItem].self, from: d) else { return }
-        shelf = items.filter { FS.exists($0.path) }
+        let alive = items.filter { FS.exists($0.path) }
+        suppressSave = true
+        shelf = alive
+        suppressSave = false
+        if alive.count != items.count { saveShelf() }
     }
 
     private func saveShelf() {
-        guard Self.persistEnabled, let d = try? JSONEncoder().encode(shelf) else { return }
-        try? d.write(to: Paths.shelf, options: .atomic)
+        guard Self.persistEnabled else { return }
+        let snapshot = shelf
+        saveQueue.async {
+            guard let d = try? JSONEncoder().encode(snapshot) else { return }
+            try? d.write(to: Paths.shelf, options: .atomic)
+        }
     }
 }

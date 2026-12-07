@@ -21,7 +21,7 @@ enum PanelPlacement {
     }
 }
 
-enum PanelCloseReason { case outsideClick, escape, iconToggle, peekTimer, dragExit, popOut, programmatic }
+enum PanelCloseReason { case outsideClick, escape, iconToggle, peekTimer, dragExit, popOut, spaceChange, programmatic }
 
 enum PanelPolicy {
     /// How far around the menu bar button a click still counts as "on the icon".
@@ -39,7 +39,7 @@ enum PanelPolicy {
     static func closes(pinned: Bool, reason: PanelCloseReason) -> Bool {
         switch reason {
         case .iconToggle, .popOut, .programmatic: return true
-        case .outsideClick, .escape, .peekTimer, .dragExit: return !pinned
+        case .outsideClick, .escape, .peekTimer, .dragExit, .spaceChange: return !pinned
         }
     }
 }
@@ -167,6 +167,7 @@ final class MenuBarPanelController: NSObject {
     private var clickMonitor: Any?
     private var moveObs: NSObjectProtocol?
     private var screenObs: NSObjectProtocol?
+    private var spaceObs: NSObjectProtocol?
     private var lastLayout = ""
     private(set) var peekWork: DispatchWorkItem?
     private(set) var dragHideWork: DispatchWorkItem?
@@ -178,6 +179,8 @@ final class MenuBarPanelController: NSObject {
     var isPinned: Bool { state.panelPinned }
     /// Lets the status item show its pressed state while the panel is up.
     var onVisibilityChange: ((Bool) -> Void)?
+    /// Injectable check for tests simulating Space switches.
+    var isOnActiveSpaceProvider: (NSWindow) -> Bool = { $0.isOnActiveSpace }
 
     init(state: AppState, anchor: @escaping () -> Anchor?) {
         self.state = state
@@ -188,7 +191,17 @@ final class MenuBarPanelController: NSObject {
 
     // MARK: Show / hide
 
-    func toggle() { if isVisible { hide(.iconToggle) } else { show(activate: true) } }
+    func toggle() {
+        if isVisible {
+            if let p = panel, isStrandedOffCurrentContext(p) {
+                reanchorOnActiveSpace(activate: true)
+            } else {
+                hide(.iconToggle)
+            }
+        } else {
+            show(activate: true)
+        }
+    }
 
     /// `activate` = opened on purpose (icon click): the panel becomes key so keys work. Otherwise (peek, launch while
     /// pinned) it appears without taking focus from whatever you're doing.
@@ -197,7 +210,14 @@ final class MenuBarPanelController: NSObject {
             openedForDrag = false
             cancelDragHide()
         }
-        if isVisible { if activate { panel?.makeKey() }; return }
+        if isVisible {
+            if let p = panel, isStrandedOffCurrentContext(p) {
+                reanchorOnActiveSpace(activate: activate)
+            } else if activate {
+                panel?.makeKey()
+            }
+            return
+        }
         state.shelf.pruneShelf()
         if panel == nil { build() }
         guard let p = panel else { return }
@@ -455,6 +475,9 @@ final class MenuBarPanelController: NSObject {
             self.lastLayout = now
             self.reposition()
         }
+        spaceObs = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.handleSpaceChange()
+        }
     }
 
     private func removeObservers() {
@@ -463,6 +486,32 @@ final class MenuBarPanelController: NSObject {
         if let m = clickMonitor { NSEvent.removeMonitor(m); clickMonitor = nil }
         if let o = moveObs { NotificationCenter.default.removeObserver(o); moveObs = nil }
         if let o = screenObs { NotificationCenter.default.removeObserver(o); screenObs = nil }
+        if let o = spaceObs { NSWorkspace.shared.notificationCenter.removeObserver(o); spaceObs = nil }
+    }
+
+    func handleSpaceChange() {
+        guard isVisible else { return }
+        if isPinned {
+            reanchorOnActiveSpace(activate: false)
+        } else {
+            hide(.spaceChange)
+        }
+    }
+
+    private func isStrandedOffCurrentContext(_ p: NSPanel) -> Bool {
+        if !p.isVisible || !isOnActiveSpaceProvider(p) { return true }
+        if let anchorScreen = anchorProvider()?.window?.screen, let panelScreen = p.screen, anchorScreen !== panelScreen {
+            return true
+        }
+        return false
+    }
+
+    private func reanchorOnActiveSpace(activate: Bool) {
+        guard let p = panel else { return }
+        p.orderOut(nil)
+        reposition()
+        if activate { p.makeKeyAndOrderFront(nil) } else { p.orderFrontRegardless() }
+        p.invalidateShadow()
     }
 
     func handleOutsideClick(at point: NSPoint = NSEvent.mouseLocation) {

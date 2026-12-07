@@ -12,6 +12,7 @@ extension SelfTest {
         ("testHeadphoneSafeguardIgnoresManualSwitchAndCyclingSkipsVirtual", testHeadphoneAndCycling),
         ("testSavedMicVolumesSurviveRestart", testSavedMicVolumes),
         ("testSMCDiscoversRealSensors", testSMCDiscoversRealSensors),
+        ("testMixerMonitoringGatesOnVisibilityAndRules", testMixerMonitoringGatesOnVisibilityAndRules),
     ]
 
     private static func testMixerNeedsTapAndSoftLimiter() {
@@ -251,5 +252,31 @@ extension SelfTest {
         check(smc.discoveredKeyCount > 0, "SMC temperature key discovery found nothing (regression: #KEY read)")
         let t = smc.readTemperatures()
         check(t.cpu != nil && (10...125).contains(t.cpu!), "CPU temperature should be a plausible reading, got \(String(describing: t.cpu))")
+    }
+
+    private static func testMixerMonitoringGatesOnVisibilityAndRules() {
+        let log = TapLog()
+        let (mixer, defaults, suite) = fakeMixer(log)
+        defer {
+            mixer.stop()
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        mixer.start()
+        check(!mixer.isProcessListenerActive, "mixer stays idle when hidden with no saved rules")
+
+        mixer.setVisible(true)
+        check(mixer.isProcessListenerActive, "mixer installs process listener while Sound tab is visible")
+
+        mixer.setVisible(false)
+        check(!mixer.isProcessListenerActive, "mixer removes process listener when hidden with no saved rules")
+
+        mixer.injectAppsForTesting([entry("quiet", 2, volume: 0.5)])
+        mixer.setVisible(true)
+        mixer.setVisible(false)
+        check(mixer.isProcessListenerActive, "mixer keeps process listener active while custom rules exist")
+
+        mixer.resetAll()
+        check(!mixer.isProcessListenerActive, "clearing all rules detaches process listener while hidden")
     }
 }

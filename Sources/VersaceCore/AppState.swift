@@ -1,12 +1,12 @@
 import Foundation
 import ServiceManagement
 
-/// The tabs of the popover: five primary tabs in the bar, plus three secondary utilities tucked in "More".
+/// The tabs of the popover: three primary tabs in the bar, plus five secondary utilities tucked in "More".
 enum AppTab: String, CaseIterable, Identifiable {
     case shelf, grades, sound, monitor, math, ports, display, pdf
 
-    static let primary: [AppTab] = [.shelf, .grades, .sound, .monitor, .math]
-    static let overflow: [AppTab] = [.ports, .display, .pdf]
+    static let primary: [AppTab] = [.shelf, .grades, .monitor]
+    static let overflow: [AppTab] = [.math, .sound, .ports, .display, .pdf]
 
     var id: String { rawValue }
     var isPrimary: Bool { Self.primary.contains(self) }

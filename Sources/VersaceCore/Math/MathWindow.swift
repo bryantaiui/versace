@@ -3,10 +3,12 @@ import SwiftUI
 
 /// Resizable pop-out window for longer equations and matrix calculations (shares the same MathStore).
 final class MathWindowController: NSObject, NSWindowDelegate {
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
     private let state: AppState
 
     init(state: AppState) { self.state = state }
+
+    var isOpen: Bool { window?.isVisible == true }
 
     func show() {
         if window == nil {
@@ -17,17 +19,30 @@ final class MathWindowController: NSObject, NSWindowDelegate {
             w.minSize = NSSize(width: 520, height: 420)
             w.isReleasedWhenClosed = false
             w.titlebarAppearsTransparent = true
-            w.contentView = Self.makeContent(state: state, window: w)
+            w.collectionBehavior.insert(.moveToActiveSpace)
+            Self.installContent(state: state, in: w)
             w.setFrameAutosaveName("VersaceMathWindow")
-            if !w.setFrameUsingName("VersaceMathWindow") { w.center() }
+            let restored = w.setFrameUsingName("VersaceMathWindow")
+            let onScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(w.frame) }
+            if !restored || !onScreen { w.center() }
             w.delegate = self
             window = w
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let w = window {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            if w.isVisible && !w.isOnActiveSpace {
+                w.orderOut(nil) // Detach from the old Desktop so .moveToActiveSpace brings it to the active Space.
+            }
+            w.collectionBehavior.insert(.moveToActiveSpace)
+            if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(w.frame) }) { w.center() }
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+        }
     }
 
-    private static func makeContent(state: AppState, window: NSWindow) -> NSView {
+    func close() { window?.close() }
+
+    private static func installContent(state: AppState, in window: NSWindow) {
         let backdrop = NSVisualEffectView()
         backdrop.material = .underWindowBackground
         backdrop.blendingMode = .behindWindow
@@ -40,6 +55,8 @@ final class MathWindowController: NSObject, NSWindowDelegate {
         host.sizingOptions = []
         host.translatesAutoresizingMaskIntoConstraints = false
         backdrop.addSubview(host)
+        // The window's layout guide can only be constrained to once the backdrop is inside the window.
+        window.contentView = backdrop
         let top = (window.contentLayoutGuide as? NSLayoutGuide)?.topAnchor ?? backdrop.topAnchor
         NSLayoutConstraint.activate([
             host.topAnchor.constraint(equalTo: top),
@@ -47,6 +64,5 @@ final class MathWindowController: NSObject, NSWindowDelegate {
             host.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             host.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor),
         ])
-        return backdrop
     }
 }

@@ -13,7 +13,7 @@ final class ThumbCache: ObservableObject {
     private var order: [String] = []
     private var pending = Set<String>()
 
-    init(maxEntries: Int = 40) {
+    init(maxEntries: Int = 24) {
         self.maxEntries = max(1, maxEntries)
     }
 
@@ -41,6 +41,14 @@ final class ThumbCache: ObservableObject {
         }
     }
 
+    func trim(keeping paths: Set<String>) {
+        order.removeAll { path in
+            if paths.contains(path) { return false }
+            items.removeValue(forKey: path)
+            return true
+        }
+    }
+
     func load(_ path: String) {
         if items[path] != nil {
             touch(path)
@@ -49,7 +57,7 @@ final class ThumbCache: ObservableObject {
         guard !pending.contains(path) else { return }
         pending.insert(path)
         let req = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path),
-                                               size: CGSize(width: 240, height: 200), scale: 2,
+                                               size: CGSize(width: 120, height: 90), scale: 2,
                                                representationTypes: .all)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { [weak self] rep, _ in
             DispatchQueue.main.async {

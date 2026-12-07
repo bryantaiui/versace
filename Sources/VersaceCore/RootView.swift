@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The popover's content: a 7-tab bar, the selected tab, and a small settings menu.
+/// The popover's content: the tab bar, the selected tab, and a small settings menu.
 struct RootView: View {
     @ObservedObject var state: AppState
 
@@ -49,7 +49,6 @@ struct RootView: View {
         HStack(spacing: 2) {
             ForEach(AppTab.primary) { tab in
                 let badged = (tab == .shelf && !state.shelf.shelf.isEmpty)
-                    || (tab == .sound && state.sound.devices.micMuted)
                 let drag = state.panelDrag
                 let dropAvailable = drag != nil && tab == .shelf
                 let dropActive = tab == .shelf && drag?.target == .shelf
@@ -167,6 +166,7 @@ private struct MoreTabMenu: View {
 
     var body: some View {
         let overflowActive = !state.selectedTab.isPrimary
+        let showBadge = overflowActive || state.sound.devices.micMuted
         let drag = state.panelDrag
         let pdfDrop = drag != nil && drag?.target == .pdf
         Menu {
@@ -182,7 +182,7 @@ private struct MoreTabMenu: View {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: overflowActive ? state.selectedTab.symbol : "square.grid.2x2")
                         .font(.system(size: 14, weight: .medium))
-                    if overflowActive {
+                    if showBadge {
                         Circle().fill(Color.accentColor).frame(width: 6, height: 6).offset(x: 5, y: -2)
                     }
                 }
@@ -196,7 +196,7 @@ private struct MoreTabMenu: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .help("Ports, Display, PDF Tools")
+        .help("Math, Sound, Ports, Display, PDF Tools")
     }
 }
 

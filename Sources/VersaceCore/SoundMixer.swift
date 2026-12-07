@@ -227,6 +227,11 @@ final class AppVolumeMixer: ObservableObject {
     private let queue = DispatchQueue(label: "versace.audio.mixer", qos: .utility)
     private let devices: AudioDeviceManager
     private let defaults: UserDefaults
+    private var started = false
+    private var isVisible = false
+    private var refreshDebounce: DispatchWorkItem?
+
+    var isProcessListenerActive: Bool { processListener != nil }
 
     init(devices: AudioDeviceManager, defaults: UserDefaults = .standard) {
         self.devices = devices
@@ -235,16 +240,29 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     func start() {
-        refreshProcesses()
-        installProcessListener()
+        started = true
+        syncProcessMonitoring(immediateRefresh: true)
     }
 
     func stop() {
+        started = false
+        removeProcessListener()
         tearDownAllTaps()
-        if let b = processListener {
-            var addr = CoreAudioHAL.systemAddress(kAudioHardwarePropertyProcessObjectList)
-            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, queue, b)
-            processListener = nil
+    }
+
+    func setVisible(_ visible: Bool) {
+        guard isVisible != visible else { return }
+        isVisible = visible
+        syncProcessMonitoring(immediateRefresh: visible)
+    }
+
+    private func syncProcessMonitoring(immediateRefresh: Bool) {
+        let needed = started && (isVisible || !rules.isEmpty)
+        if needed {
+            installProcessListener()
+            if immediateRefresh { refreshProcesses() }
+        } else {
+            removeProcessListener()
         }
     }
 
@@ -270,7 +288,7 @@ final class AppVolumeMixer: ObservableObject {
                 pid: pid,
                 processObjectID: procObj,
                 name: name,
-                icon: running.icon,
+                icon: isVisible ? running.icon : nil,
                 isRunningAudio: isOutputting,
                 volume: rule.volume,
                 muted: rule.muted,
@@ -313,6 +331,7 @@ final class AppVolumeMixer: ObservableObject {
             apps[i].volume = 1.0; apps[i].muted = false; apps[i].outputUID = nil
         }
         reconcileTaps()
+        syncProcessMonitoring(immediateRefresh: false)
     }
 
     func resetAll() {
@@ -322,6 +341,7 @@ final class AppVolumeMixer: ObservableObject {
             apps[i].volume = 1.0; apps[i].muted = false; apps[i].outputUID = nil
         }
         reconcileTaps()
+        syncProcessMonitoring(immediateRefresh: false)
     }
 
     func reconcileOnRoutingChange() {
@@ -347,6 +367,7 @@ final class AppVolumeMixer: ObservableObject {
             apps[i].volume = r.volume; apps[i].muted = r.muted; apps[i].outputUID = r.outputUID
         }
         reconcileTaps()
+        syncProcessMonitoring(immediateRefresh: false)
     }
 
     private func reconcileTaps(forceRebuildDefaultRoutes: Bool = false) {
@@ -402,11 +423,29 @@ final class AppVolumeMixer: ObservableObject {
     private func installProcessListener() {
         guard processListener == nil else { return }
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            DispatchQueue.main.async { self?.refreshProcesses() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.refreshDebounce?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    self?.refreshProcesses()
+                }
+                self.refreshDebounce = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+            }
         }
         processListener = block
         var addr = CoreAudioHAL.systemAddress(kAudioHardwarePropertyProcessObjectList)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, queue, block)
+    }
+
+    private func removeProcessListener() {
+        refreshDebounce?.cancel()
+        refreshDebounce = nil
+        if let b = processListener {
+            var addr = CoreAudioHAL.systemAddress(kAudioHardwarePropertyProcessObjectList)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, queue, b)
+            processListener = nil
+        }
     }
 
     private func processObjectIDs() -> [AudioObjectID] {
@@ -557,6 +596,10 @@ final class SoundStore: ObservableObject {
         mixer.start()
         musicBlocker.start()
         syncHotkeys()
+    }
+
+    func setVisible(_ visible: Bool) {
+        mixer.setVisible(visible)
     }
 
     func stop() {

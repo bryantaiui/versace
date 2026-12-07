@@ -79,6 +79,7 @@ enum Snapshot {
             print("top apps: " + m.topApps.prefix(5).map { "\($0.name) \(String(format: "%.1f", $0.cpuPercent))% \(Int($0.memoryMB))MB" }.joined(separator: " | "))
         } else {
             state.sound.start()
+            state.sound.setVisible(true)
             RunLoop.current.run(until: Date().addingTimeInterval(1.0))
             let d = state.sound.devices
             print("outputs: " + d.outputs.map { "\($0.name)\($0.id == d.defaultOutputID ? "*" : "")" }.joined(separator: ", "))
@@ -95,7 +96,7 @@ enum Snapshot {
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         if let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
-        if scenario == "sound" { state.sound.stop() }
+        if scenario == "sound" { state.sound.setVisible(false); state.sound.stop() }
         state.monitor.setVisible(false)
     }
 

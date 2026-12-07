@@ -16,19 +16,30 @@ final class ScreenshotWatcher {
     private var retryTimer: DispatchSourceTimer?
     private var known = Set<String>()
     private var generation = 0
-    // Spotlight (main thread only)
+    // Spotlight (main thread only — true fallback when direct folder watch cannot open)
     private let query = NSMetadataQuery()
+    private(set) var isSpotlightActive = false
+    private var spotlightGen = 0
 
     func start() {
         stop()
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.startFolderWatch(gen: self.generation)
-        }
         if Thread.isMainThread {
-            startSpotlight()
+            spotlightGen += 1
+            let sGen = spotlightGen
+            queue.async { [weak self] in
+                guard let self else { return }
+                self.startFolderWatch(gen: self.generation, spotlightGen: sGen)
+            }
         } else {
-            DispatchQueue.main.async { [weak self] in self?.startSpotlight() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.spotlightGen += 1
+                let sGen = self.spotlightGen
+                self.queue.async { [weak self] in
+                    guard let self else { return }
+                    self.startFolderWatch(gen: self.generation, spotlightGen: sGen)
+                }
+            }
         }
     }
 
@@ -41,8 +52,8 @@ final class ScreenshotWatcher {
         }
         let stopMain = { [weak self] in
             guard let self else { return }
-            self.query.stop()
-            NotificationCenter.default.removeObserver(self)
+            self.spotlightGen += 1
+            self.stopSpotlight()
         }
         if Thread.isMainThread { stopMain() } else { DispatchQueue.main.async(execute: stopMain) }
     }
@@ -60,16 +71,19 @@ final class ScreenshotWatcher {
 
     // MARK: 1) Folder watch (on `queue`)
 
-    private func startFolderWatch(gen: Int) {
+    private func startFolderWatch(gen: Int, spotlightGen sGen: Int) {
         guard generation == gen else { return }
         let folder = FS.screenshotFolder
         known = Set((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
         let fd = open(folder, O_EVTONLY)
         guard fd >= 0 else {
             let err = errno
-            Diag.log("shots: folder not watchable (\(err))")
+            Diag.log("shots: folder not watchable (\(err)), using Spotlight fallback")
+            DispatchQueue.main.async { [weak self] in
+                self?.startSpotlightIfNeeded(expectedGen: sGen)
+            }
             if err == EPERM || err == EACCES {
-                scheduleRetry(gen: gen)
+                scheduleRetry(gen: gen, spotlightGen: sGen)
             }
             return
         }
@@ -79,15 +93,18 @@ final class ScreenshotWatcher {
         src.setCancelHandler { close(fd) }
         src.resume()
         dirSource = src
+        DispatchQueue.main.async { [weak self] in
+            self?.stopSpotlight()
+        }
     }
 
-    private func scheduleRetry(gen: Int) {
+    private func scheduleRetry(gen: Int, spotlightGen sGen: Int) {
         guard retryTimer == nil, generation == gen else { return }
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 3.0, repeating: 3.0)
         t.setEventHandler { [weak self] in
             guard let self, self.generation == gen, self.dirSource == nil else { return }
-            self.startFolderWatch(gen: gen)
+            self.startFolderWatch(gen: gen, spotlightGen: sGen)
         }
         t.resume()
         retryTimer = t
@@ -118,14 +135,24 @@ final class ScreenshotWatcher {
 
     // MARK: 2) Spotlight (fallback, main thread)
 
-    private func startSpotlight() {
+    private func startSpotlightIfNeeded(expectedGen: Int) {
+        guard spotlightGen == expectedGen, !isSpotlightActive else { return }
+        isSpotlightActive = true
         query.predicate = NSPredicate(format: "%K == 1", "kMDItemIsScreenCapture")
         query.searchScopes = [NSMetadataQueryLocalComputerScope]
         query.notificationBatchingInterval = 0.2
         let nc = NotificationCenter.default
+        nc.removeObserver(self)
         nc.addObserver(self, selector: #selector(spotlightGathered(_:)), name: .NSMetadataQueryDidFinishGathering, object: query)
         nc.addObserver(self, selector: #selector(spotlightUpdated(_:)), name: .NSMetadataQueryDidUpdate, object: query)
         query.start()
+    }
+
+    private func stopSpotlight() {
+        NotificationCenter.default.removeObserver(self)
+        guard isSpotlightActive else { return }
+        isSpotlightActive = false
+        query.stop()
     }
 
     @objc private func spotlightGathered(_ n: Notification) {

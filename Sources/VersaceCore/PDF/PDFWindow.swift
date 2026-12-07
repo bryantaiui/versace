@@ -37,15 +37,26 @@ final class PDFWindowController: NSObject, NSWindowDelegate {
             w.minSize = Self.minimumSize
             w.isReleasedWhenClosed = false
             w.titlebarAppearsTransparent = true
+            w.collectionBehavior.insert(.moveToActiveSpace)
             Self.installContent(model: model, in: w)
             w.setFrameAutosaveName(Self.autosaveName)
-            if !w.setFrameUsingName(Self.autosaveName) { w.center() }
+            let restored = w.setFrameUsingName(Self.autosaveName)
+            let onScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(w.frame) }
+            if !restored || !onScreen { w.center() }
             w.delegate = self
             self.model = model
             window = w
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let w = window {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            if w.isVisible && !w.isOnActiveSpace {
+                w.orderOut(nil) // Detach from the old Desktop so .moveToActiveSpace brings it to the active Space.
+            }
+            w.collectionBehavior.insert(.moveToActiveSpace)
+            if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(w.frame) }) { w.center() }
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// System vibrancy behind the Studio; the content starts below the transparent title bar.

@@ -182,7 +182,7 @@ final class KeepAwakeManager: ObservableObject {
     func start() {
         syncWatchers()
         reevaluate()
-        refreshLidState()
+        if lidOwned { refreshLidState() }
     }
 
     /// Release everything (app quit).

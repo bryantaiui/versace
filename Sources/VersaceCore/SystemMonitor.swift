@@ -299,10 +299,19 @@ final class SystemMonitorStore: ObservableObject {
 
     private var prevCPU: (user: UInt64, sys: UInt64, nice: UInt64, idle: UInt64)?
     private var prevAppCPU: [pid_t: (cpuNs: UInt64, at: UInt64)] = [:]
+    private var appIconCache: [pid_t: NSImage] = [:]
     private let timebase: mach_timebase_info_data_t = {
         var tb = mach_timebase_info_data_t()
         mach_timebase_info(&tb)
         return tb
+    }()
+    private static let cachedPCores: Int = sysctlInt("hw.perflevel0.physicalcpu") ?? 0
+    private static let cachedECores: Int = sysctlInt("hw.perflevel1.physicalcpu") ?? 0
+    private static let cachedMemTotalGB: Double = {
+        var totalBytes: UInt64 = 0
+        var size = MemoryLayout<UInt64>.size
+        sysctlbyname("hw.memsize", &totalBytes, &size, nil, 0)
+        return Double(totalBytes) / 1_073_741_824.0
     }()
 
     /// Strict visibility gate: starts sampling ONLY when Monitor tab is open; stops immediately on close/tab switch.
@@ -345,6 +354,8 @@ final class SystemMonitorStore: ObservableObject {
         queue.async { [weak self] in
             self?.prevCPU = nil
             self?.prevAppCPU.removeAll()
+            self?.appIconCache.removeAll()
+            self?.smc = nil
         }
     }
 
@@ -357,8 +368,8 @@ final class SystemMonitorStore: ObservableObject {
         s.sampledAt = Date()
 
         // CPU
-        s.pCores = sysctlInt("hw.perflevel0.physicalcpu") ?? 0
-        s.eCores = sysctlInt("hw.perflevel1.physicalcpu") ?? 0
+        s.pCores = Self.cachedPCores
+        s.eCores = Self.cachedECores
         if let ticks = readCPUTicks() {
             if let prev = prevCPU {
                 let pct = MonitorMath.cpuPercentages(
@@ -446,10 +457,6 @@ final class SystemMonitorStore: ObservableObject {
     }
 
     private func readMemory() -> (totalGB: Double, usedGB: Double, wiredGB: Double, activeGB: Double, compressedGB: Double, pressureLevel: Int) {
-        var totalBytes: UInt64 = 0
-        var size = MemoryLayout<UInt64>.size
-        sysctlbyname("hw.memsize", &totalBytes, &size, nil, 0)
-
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
         let kr = withUnsafeMutablePointer(to: &stats) {
@@ -460,14 +467,14 @@ final class SystemMonitorStore: ObservableObject {
         let page = Double(vm_kernel_page_size)
         let gb = 1_073_741_824.0
         guard kr == KERN_SUCCESS else {
-            return (Double(totalBytes) / gb, 0, 0, 0, 0, 1)
+            return (Self.cachedMemTotalGB, 0, 0, 0, 0, 1)
         }
         let wired = Double(stats.wire_count) * page / gb
         let active = Double(stats.active_count) * page / gb
         let comp = Double(stats.compressor_page_count) * page / gb
         let used = wired + active + comp
-        let pressure = sysctlInt("kern.memorystatus_vm_pressure_level") ?? 1
-        return (Double(totalBytes) / gb, used, wired, active, comp, pressure)
+        let pressure = Self.sysctlInt("kern.memorystatus_vm_pressure_level") ?? 1
+        return (Self.cachedMemTotalGB, used, wired, active, comp, pressure)
     }
 
     private func readBattery() -> (percent: Int?, charging: Bool, pluggedIn: Bool, health: Double?, cycles: Int?, watts: Double?, adapterWatts: Int?, tempC: Double?) {
@@ -524,7 +531,7 @@ final class SystemMonitorStore: ObservableObject {
             $0.activationPolicy == .regular && $0.processIdentifier > 0
         }
         var nextPrev: [pid_t: (cpuNs: UInt64, at: UInt64)] = [:]
-        var rows: [EnergyAppRow] = []
+        var candidates: [(pid: pid_t, app: NSRunningApplication, name: String, cpuPercent: Double, memoryMB: Double)] = []
 
         for app in running {
             let pid = app.processIdentifier
@@ -545,22 +552,27 @@ final class SystemMonitorStore: ObservableObject {
                 if wallNs > 0 { cpuPct = Double(cpuNs - old.cpuNs) / Double(wallNs) * 100.0 }
             }
             let memMB = Double(info.ri_phys_footprint) / 1_048_576.0
-            rows.append(EnergyAppRow(
-                id: pid,
-                name: app.localizedName ?? "App",
-                icon: app.icon,
-                cpuPercent: cpuPct,
-                memoryMB: memMB
-            ))
+            candidates.append((pid: pid, app: app, name: app.localizedName ?? "App", cpuPercent: cpuPct, memoryMB: memMB))
         }
         prevAppCPU = nextPrev
-        return rows.sorted {
+        appIconCache = appIconCache.filter { nextPrev[$0.key] != nil }
+
+        let top8 = candidates.sorted {
             if abs($0.cpuPercent - $1.cpuPercent) > 0.4 { return $0.cpuPercent > $1.cpuPercent }
             return $0.memoryMB > $1.memoryMB
-        }.prefix(8).map { $0 }
+        }.prefix(8)
+
+        return top8.map { item in
+            let icon = appIconCache[item.pid] ?? {
+                guard let img = item.app.icon else { return nil }
+                appIconCache[item.pid] = img
+                return img
+            }()
+            return EnergyAppRow(id: item.pid, name: item.name, icon: icon, cpuPercent: item.cpuPercent, memoryMB: item.memoryMB)
+        }
     }
 
-    private func sysctlInt(_ name: String) -> Int? {
+    private static func sysctlInt(_ name: String) -> Int? {
         var val: Int32 = 0
         var size = MemoryLayout<Int32>.size
         guard sysctlbyname(name, &val, &size, nil, 0) == 0 else { return nil }

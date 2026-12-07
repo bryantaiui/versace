@@ -31,6 +31,7 @@ enum SelfTest {
             ("testDownloadsWatcherFirefoxPartSiblingFlow", testDownloadsWatcherFirefoxPartSiblingFlow),
             ("testScreenshotWatcherDeliversTaggedFileOnce", testScreenshotWatcherDeliversTaggedFileOnce),
             ("testScreenshotDisplayClassificationAndBadges", testScreenshotDisplayClassificationAndBadges),
+            ("testPopOutWindowsOpenCleanly", testPopOutWindowsOpenCleanly),
         ] + gradesTests + gradesLocalTests + phase3Tests + phase4Tests + phase5Tests + panelTests + iconTests + pdfTests + mathTests
 
         for (name, fn) in tests {
@@ -65,9 +66,9 @@ enum SelfTest {
 
     private static func testTabModel() {
         check(AppTab.allCases.count == 8, "expected 8 tabs, got \(AppTab.allCases.count)")
-        check(AppTab.primary.map(\.title) == ["Shelf", "Grades", "Sound", "Monitor", "Math"],
+        check(AppTab.primary.map(\.title) == ["Shelf", "Grades", "Monitor"],
               "primary tab bar order/titles do not match")
-        check(AppTab.overflow.map(\.title) == ["Ports", "Display", "PDF"],
+        check(AppTab.overflow.map(\.title) == ["Math", "Sound", "Ports", "Display", "PDF"],
               "overflow More menu tabs do not match")
         check(Set(AppTab.allCases.map(\.symbol)).count == 8, "tab symbols must be unique")
         check(AppTab.shelf.phase == 1 && AppTab.grades.phase == 2 && AppTab.display.phase == 5 && AppTab.pdf.phase == 6 && AppTab.math.phase == 7, "unexpected phase mapping")
@@ -196,6 +197,11 @@ enum SelfTest {
         check(cache.thumb(for: "/tmp/two") == nil, "expected /tmp/two evicted")
         check(cache.thumb(for: "/tmp/three") != nil, "expected /tmp/three present")
         check(cache.count == 2, "cache must stay bounded at maxEntries")
+
+        cache.trim(keeping: ["/tmp/three"])
+        check(cache.thumb(for: "/tmp/one") == nil, "trim should evict unkept thumbnail")
+        check(cache.thumb(for: "/tmp/three") != nil, "trim should keep listed thumbnail")
+        check(cache.count == 1, "cache count should reflect trimmed entries")
     }
 
     // MARK: Watchers
@@ -294,7 +300,9 @@ enum SelfTest {
         let ok = waitUntil(timeout: 5.0) { !delivered.isEmpty }
         // Linger so a duplicate (folder watch + Spotlight) would show up.
         _ = waitUntil(timeout: 0.8) { false }
+        let spotlightStayOff = !w.isSpotlightActive
         w.stop()
+        check(spotlightStayOff, "Spotlight query must stay inactive when direct folder watch succeeds")
         check(ok, "expected the tagged screenshot to be delivered")
         check(delivered.map(\.lastPathComponent) == ["Screenshot test.png"],
               "only the tagged file, exactly once; got \(delivered.map(\.lastPathComponent))")
@@ -331,5 +339,33 @@ enum SelfTest {
         s.hasMultipleDisplays = false
         s.shelf.append(ShelfItem(path: "/tmp/e.png", display: .external))
         check(s.showDisplayBadges, "an existing external screenshot still shows badges")
+    }
+
+    private static func testPopOutWindowsOpenCleanly() {
+        let gradesKey = "NSWindow Frame VersaceGradesWindow"
+        let mathKey = "NSWindow Frame VersaceMathWindow"
+        let oldGrades = UserDefaults.standard.object(forKey: gradesKey)
+        let oldMath = UserDefaults.standard.object(forKey: mathKey)
+        let prevPolicy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.accessory)
+        defer {
+            NSApp.setActivationPolicy(prevPolicy)
+            if let oldGrades { UserDefaults.standard.set(oldGrades, forKey: gradesKey) }
+            else { UserDefaults.standard.removeObject(forKey: gradesKey) }
+            if let oldMath { UserDefaults.standard.set(oldMath, forKey: mathKey) }
+            else { UserDefaults.standard.removeObject(forKey: mathKey) }
+        }
+
+        let gradesController = GradesWindowController(store: .makeEphemeral())
+        gradesController.show()
+        check(gradesController.window != nil && gradesController.isOpen && gradesController.window?.contentView != nil,
+              "Grades pop-out window must install content cleanly and open visibly")
+        gradesController.close()
+
+        let mathController = MathWindowController(state: AppState(grades: .makeEphemeral()))
+        mathController.show()
+        check(mathController.window != nil && mathController.isOpen && mathController.window?.contentView != nil,
+              "Math pop-out window must install content cleanly and open visibly")
+        mathController.close()
     }
 }

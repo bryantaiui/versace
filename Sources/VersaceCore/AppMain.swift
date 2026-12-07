@@ -203,6 +203,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func wireSound() {
         state.sound.start()
+        Publishers.CombineLatest(state.$popoverOpen, state.$selectedTab)
+            .map { $0 && $1 == .sound }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] visible in self?.state.sound.setVisible(visible) }
+            .store(in: &bag)
         state.sound.devices.$micMuted
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
